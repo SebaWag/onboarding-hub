@@ -55,7 +55,7 @@ export default function Kanban() {
       {/* Board */}
       <div className="flex gap-4 overflow-x-auto pb-4">
         {columns.map((column) => (
-          <div key={column.id} className="flex-shrink-0 w-80">
+          <div key={column.id} className="shrink-0 w-80">
             <div className="bg-[var(--bg-card)] rounded-2xl border border-[var(--border-color)] overflow-hidden">
               <div className="p-4 border-b" style={{ borderColor: column.color + '30' }}>
                 <div className="flex items-center justify-between">
@@ -68,7 +68,7 @@ export default function Kanban() {
               </div>
               <div className="p-2 space-y-2 max-h-[calc(100vh-300px)] overflow-y-auto">
                 {column.cards.map((card) => (
-                  <div key={card.id} className="bg-[var(--bg-secondary)] rounded-xl p-3 border border-[var(--border-color)] hover:shadow-md transition-shadow cursor-pointer">
+                  <div key={card.id} className="bg-[var(--bg-secondary)] rounded-xl p-3 border border-[var(--border-color)] hover:shadow-md transition-shadow-sm cursor-pointer">
                     <div className="flex items-start justify-between gap-2">
                       <h4 className="font-medium text-[var(--text-primary)] text-sm">{card.title}</h4>
                       <span className={cn('badge', priorityConfig[card.priority].badge)}>

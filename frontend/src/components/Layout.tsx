@@ -218,7 +218,7 @@ export default function Layout() {
             <div className="relative flex-1 max-w-xs">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-muted)] pointer-events-none" />
               <input ref={searchRef} type="text" placeholder="Buscar..."
-                className="w-full pl-8 pr-3 py-1.5 text-sm rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors" />
+                className="w-full pl-8 pr-3 py-1.5 text-sm rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-hidden focus:border-[var(--accent)] transition-colors" />
             </div>
           </div>
 
@@ -230,7 +230,7 @@ export default function Layout() {
             </button>
             <NotificationBell />
             <button onClick={() => navigate('/studio')}
-              className="ml-2 py-1.5 px-3 text-sm rounded-lg font-medium bg-gradient-to-r from-teal-600 to-cyan-600 text-white hover:from-teal-500 hover:to-cyan-500 transition-all shadow-sm">
+              className="ml-2 py-1.5 px-3 text-sm rounded-lg font-medium bg-gradient-to-r from-teal-600 to-cyan-600 text-white hover:from-teal-500 hover:to-cyan-500 transition-all shadow-xs">
               + Nuevo
             </button>
           </div>

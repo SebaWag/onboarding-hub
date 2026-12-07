@@ -12,7 +12,7 @@ export function Skeleton({ className, style }: { className?: string; style?: CSS
 /** Card contenedora estándar para skeletons de grids. */
 export function SkeletonCard({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn('bg-[var(--bg-card)] rounded-2xl border border-[var(--border)] shadow-sm', className)}>
+    <div className={cn('bg-[var(--bg-card)] rounded-2xl border border-[var(--border)] shadow-xs', className)}>
       {children}
     </div>
   )

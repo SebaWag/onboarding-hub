@@ -112,19 +112,19 @@ export default function Users() {
       {/* Stats */}
       {stats && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-sm">
+          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-xs">
             <p className="text-2xl font-bold text-[var(--text-primary)]">{stats.total}</p>
             <p className="text-sm text-[var(--text-muted)]">Total Usuarios</p>
           </div>
-          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-sm">
+          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-xs">
             <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{stats.active}</p>
             <p className="text-sm text-[var(--text-muted)]">Activos</p>
           </div>
-          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-sm">
+          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-xs">
             <p className="text-2xl font-bold text-[var(--text-primary)]">{stats.admins}</p>
             <p className="text-sm text-[var(--text-muted)]">Administradores</p>
           </div>
-          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-sm">
+          <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)] shadow-xs">
             <p className="text-2xl font-bold text-[var(--text-primary)]">{stats.editors}</p>
             <p className="text-sm text-[var(--text-muted)]">Editores</p>
           </div>

@@ -728,7 +728,7 @@ export default function VideoDetail() {
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder="Pregunta sobre este tutorial..."
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text)] text-sm placeholder-[var(--text-muted)] focus:outline-none focus:border-teal-400/50"
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text)] text-sm placeholder-[var(--text-muted)] focus:outline-hidden focus:border-teal-400/50"
                     disabled={isChatLoading}
                   />
                   <button

@@ -176,7 +176,7 @@ export default function Library() {
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map(i => (
-            <div key={i} className="bg-[var(--bg-card)] rounded-2xl overflow-hidden border border-[var(--border-color)] animate-pulse shadow-sm">
+            <div key={i} className="bg-[var(--bg-card)] rounded-2xl overflow-hidden border border-[var(--border-color)] animate-pulse shadow-xs">
               <div className="h-40 bg-[var(--bg-secondary)]" />
               <div className="p-4 space-y-2">
                 <div className="h-4 bg-[var(--bg-secondary)] rounded w-3/4" />
@@ -269,7 +269,7 @@ export default function Library() {
           ))}
         </div>
       ) : (
-        <div className="bg-[var(--bg-card)] rounded-2xl overflow-hidden border border-[var(--border-color)] shadow-sm">
+        <div className="bg-[var(--bg-card)] rounded-2xl overflow-hidden border border-[var(--border-color)] shadow-xs">
           <div className="divide-y divide-[var(--border-color)]">
             {filteredVideos.map((video) => (
               <div
