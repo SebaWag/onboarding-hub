@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { authenticate } from '../middleware/auth';
 import { AuthRequest } from '../types';
 import pool, { query } from '../db';
-import { internalError } from '../utils/http';
+import { internalError, param } from '../utils/http';
 import { getZoomRenderJob, startZoomRender } from '../services/zoom-render';
 
 const router = Router();
@@ -116,7 +116,7 @@ function sanitizeSample(raw: SampleInput) {
 // GET /api/videos/:id/zoom-regions
 router.get('/:id/zoom-regions', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const access = await assertVideoAccess(req.user!.id, videoId);
     if (access !== 'ok') {
       deny(res, access);
@@ -149,7 +149,7 @@ router.get('/:id/zoom-regions', authenticate, async (req: AuthRequest, res: Resp
 // PUT /api/videos/:id/zoom-regions  { regions: ZoomRegion[] }  -> reemplaza todo
 router.put('/:id/zoom-regions', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const access = await assertVideoAccess(req.user!.id, videoId);
     if (access !== 'ok') {
       deny(res, access);
@@ -204,7 +204,7 @@ router.put('/:id/zoom-regions', authenticate, async (req: AuthRequest, res: Resp
 // GET /api/videos/:id/cursor-telemetry
 router.get('/:id/cursor-telemetry', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const access = await assertVideoAccess(req.user!.id, videoId);
     if (access !== 'ok') {
       deny(res, access);
@@ -233,7 +233,7 @@ router.get('/:id/cursor-telemetry', authenticate, async (req: AuthRequest, res: 
 // PUT /api/videos/:id/cursor-telemetry  { samples: CursorTelemetryPoint[] } -> upsert
 router.put('/:id/cursor-telemetry', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const access = await assertVideoAccess(req.user!.id, videoId);
     if (access !== 'ok') {
       deny(res, access);
@@ -280,7 +280,7 @@ router.put('/:id/cursor-telemetry', authenticate, async (req: AuthRequest, res: 
 // POST /api/videos/:id/zoom-render — lanza el render en segundo plano
 router.post('/:id/zoom-render', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const access = await assertVideoAccess(req.user!.id, videoId);
     if (access !== 'ok') {
       deny(res, access);
@@ -296,7 +296,7 @@ router.post('/:id/zoom-render', authenticate, async (req: AuthRequest, res: Resp
 // GET /api/videos/:id/zoom-render — estado del render + key del resultado
 router.get('/:id/zoom-render', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const access = await assertVideoAccess(req.user!.id, videoId);
     if (access !== 'ok') {
       deny(res, access);

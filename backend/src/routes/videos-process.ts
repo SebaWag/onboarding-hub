@@ -6,12 +6,13 @@ import { whisperService } from '../services/whisper';
 import { downloadFile, uploadSubtitles } from '../services/storage';
 import fs from 'fs';
 import path from 'path';
+import { param } from '../utils/http';
 
 const router = Router();
 
 // POST /api/videos/:id/process - Process video with Whisper
 router.post('/:id/process', authenticate, async (req: AuthRequest, res: Response) => {
-  const videoId = req.params.id;
+  const videoId = param(req.params.id);
   const userId = req.user!.id;
   const tempDir = '/tmp/video-processing';
 
@@ -127,7 +128,7 @@ router.post('/:id/process', authenticate, async (req: AuthRequest, res: Response
 // GET /api/videos/:id/transcript - Get video transcript
 router.get('/:id/transcript', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const videoId = req.params.id;
+    const videoId = param(req.params.id);
     const userId = req.user!.id;
 
     const result = await query(
