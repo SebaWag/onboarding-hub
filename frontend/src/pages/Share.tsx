@@ -394,7 +394,7 @@ export default function Share() {
             </div>
             <div className="p-4 border-t border-[var(--border)]">
               <form onSubmit={handleChatSubmit} className="flex gap-2">
-                <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Pregunta sobre el tutorial..." className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text)] text-sm placeholder-[var(--text-muted)] focus:outline-none focus:border-teal-400/50" />
+                <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Pregunta sobre el tutorial..." className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text)] text-sm placeholder-[var(--text-muted)] focus:outline-hidden focus:border-teal-400/50" />
                 <button type="submit" disabled={!input.trim() || isChatLoading} className={cn('p-2.5 rounded-xl transition-all', input.trim() && !isChatLoading ? 'bg-teal-500 text-[var(--text)] hover:bg-teal-600' : 'bg-[var(--bg-hover)] text-[var(--text-muted)]')}>
                   <Send className="w-5 h-5" />
                 </button>

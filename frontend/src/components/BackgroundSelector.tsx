@@ -110,7 +110,7 @@ export default function BackgroundSelector({
                 <button key={item.label} onClick={() => onSelect(item)}
                   className={cn('relative flex flex-col items-center gap-1 p-2 rounded-xl transition-all',
                     sel ? 'ring-2 ring-teal-500 bg-teal-500/10' : 'hover:bg-slate-700/50')}>
-                  <div className="w-full h-10 rounded-lg border border-white/10 shadow-sm"
+                  <div className="w-full h-10 rounded-lg border border-white/10 shadow-xs"
                     style={{ backgroundColor: item.color }} />
                   <span className={cn('text-[10px] truncate w-full text-center',
                     sel ? 'text-teal-400' : 'text-slate-400')}>{item.label}</span>

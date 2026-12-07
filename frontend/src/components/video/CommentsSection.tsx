@@ -103,7 +103,7 @@ export default function CommentsSection({
                                   value={replyInput}
                                   onChange={(e) => setReplyInput(e.target.value)}
                                   placeholder="Escribe una respuesta..."
-                                  className="flex-1 px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/10 text-white text-xs placeholder-surface-500 focus:outline-none focus:border-teal-400/50"
+                                  className="flex-1 px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/10 text-white text-xs placeholder-surface-500 focus:outline-hidden focus:border-teal-400/50"
                                   autoFocus
                                   onKeyDown={(e) => e.key === 'Enter' && handleReplySubmit(comment.id)}
                                 />
@@ -135,7 +135,7 @@ export default function CommentsSection({
                       value={commentInput}
                       onChange={(e) => setCommentInput(e.target.value)}
                       placeholder="Agregar una nota..."
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-white text-sm placeholder-surface-500 focus:outline-none focus:border-teal-400/50"
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-white text-sm placeholder-surface-500 focus:outline-hidden focus:border-teal-400/50"
                     />
                     <button
                       type="submit"

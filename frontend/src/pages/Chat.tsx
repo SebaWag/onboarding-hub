@@ -326,7 +326,7 @@ export default function Chat() {
                   onKeyDown={handleKeyDown}
                   placeholder="Escribe tu mensaje..."
                   rows={1}
-                  className="w-full px-4 py-3 pr-12 rounded-xl bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text)] placeholder-[var(--text-muted)] resize-none focus:outline-none focus:border-teal-400/50 transition-all"
+                  className="w-full px-4 py-3 pr-12 rounded-xl bg-[var(--bg-hover)] border border-[var(--border)] text-[var(--text)] placeholder-[var(--text-muted)] resize-none focus:outline-hidden focus:border-teal-400/50 transition-all"
                   style={{ minHeight: '48px', maxHeight: '120px' }}
                   disabled={isLoading}
                 />

@@ -1,6 +1,21 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+/* Se mantiene el tailwind.config.js (colores surface, shadows glow, animaciones)
+   referenciado explicitamente: en v4 ese archivo ya no se autodetecta. */
+@config "../tailwind.config.js";
+
+/* ==== Compatibilidad v3 -> v4 ====
+   En v3 el color de borde por defecto era gray-200; en v4 pasa a ser
+   currentColor. El proyecto usa `border` sin color en ~93 lugares, asi que sin
+   este bloque los bordes se verian del color del texto. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+}
 
 /* ==== Tokens de diseño (red de seguridad; Layout.tsx applyTheme() los fija inline) ==== */
 :root {
@@ -111,7 +126,8 @@ html.dark {
     padding: 0.5rem 1rem;
   }
   .btn-primary {
-    @apply btn text-white;
+    @apply inline-flex items-center justify-center rounded-xl font-medium text-sm transition-all duration-150 text-white;
+    padding: 0.5rem 1rem;
     background: linear-gradient(to right, #0d9488, #0891b2);
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
   }
@@ -119,7 +135,8 @@ html.dark {
     box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
   }
   .btn-secondary {
-    @apply btn;
+    @apply inline-flex items-center justify-center rounded-xl font-medium text-sm transition-all duration-150;
+    padding: 0.5rem 1rem;
     background: var(--bg-hover, rgba(0,0,0,0.04));
     color: var(--text-secondary, #52525b);
     border: 1px solid var(--border, rgba(0,0,0,0.06));
@@ -129,7 +146,8 @@ html.dark {
     border-color: var(--text-muted, #a1a1aa);
   }
   .btn-ghost {
-    @apply btn;
+    @apply inline-flex items-center justify-center rounded-xl font-medium text-sm transition-all duration-150;
+    padding: 0.5rem 1rem;
     color: var(--text-secondary, #52525b);
   }
   .btn-ghost:hover {
@@ -137,7 +155,8 @@ html.dark {
     color: var(--text, #09090b);
   }
   .btn-danger {
-    @apply btn text-red-600;
+    @apply inline-flex items-center justify-center rounded-xl font-medium text-sm transition-all duration-150 text-red-600;
+    padding: 0.5rem 1rem;
   }
   .btn-danger:hover {
     background: rgba(239, 68, 68, 0.08);
@@ -176,7 +195,12 @@ html.dark {
   html.dark .badge-blue, .dark-surface .badge-blue { color: #60a5fa; }
 
   .stat-card {
-    @apply card;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border, rgba(0,0,0,0.06));
+    border-radius: 16px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    transition: all 0.15s ease;
   }
   .stat-card .stat-value {
     @apply text-2xl font-bold text-[var(--text,#09090b)];
@@ -217,7 +241,13 @@ html.dark {
   }
 
   .empty-state {
-    @apply card text-center py-12;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border, rgba(0,0,0,0.06));
+    border-radius: 16px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    transition: all 0.15s ease;
+    @apply text-center py-12;
   }
   .empty-state .empty-icon {
     @apply w-12 h-12 mx-auto mb-3 opacity-30;

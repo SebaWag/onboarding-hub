@@ -25,7 +25,7 @@ export default function Switch({ checked, onChange, ariaLabel }: SwitchProps) {
     >
       <span
         className={cn(
-          'block w-5 h-5 rounded-full bg-white shadow transition-transform duration-200',
+          'block w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-200',
           checked && 'translate-x-5'
         )}
       />
