@@ -109,15 +109,18 @@ export function useBackgroundRemoval() {
         const { ImageSegmenter, FilesetResolver } = visionModule
         if (cancelled) return
 
-        const vision = await FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm/'
-        )
+        // WASM y modelo servidos desde /public/mediapipe (ya versionados y
+        // byte-identicos al paquete instalado). Antes se cargaba el WASM desde
+        // jsdelivr con la version escrita a mano: si el paquete y esa URL se
+        // desincronizaban, el glue de JS y el WASM quedaban en versiones
+        // distintas y el segmentador fallaba en runtime. Sin CDN no hay deriva
+        // ni dependencia de un tercero.
+        const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm')
         if (cancelled) return
 
         const segmenterPromise = ImageSegmenter.createFromOptions(vision, {
           baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/selfie_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite',
+            modelAssetPath: '/mediapipe/models/selfie_segmenter.tflite',
             delegate: 'GPU',
           },
           runningMode: 'VIDEO',
