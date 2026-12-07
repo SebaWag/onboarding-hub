@@ -3,6 +3,7 @@ import { query } from '../db';
 import { authenticate } from '../middleware/auth'
 import { AuthRequest } from '../types';
 import { getNextStep, createFlowVersionSnapshot } from '../services/flow-engine';
+import { param } from '../utils/http';
 
 const router = Router();
 
@@ -42,7 +43,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 // Obtener flujo por ID con pasos
 router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = param(req.params.id);
     const flowResult = await query(
       'SELECT f.*, p.title as program_name FROM onboarding_flows f LEFT JOIN programs p ON f.program_id = p.id WHERE f.id = $1',
       [id]
@@ -89,7 +90,7 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
 // Actualizar flujo
 router.put('/:id', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = param(req.params.id);
     const { name, description, role_type, status, estimated_days, branching_rules, auto_assign_rule, metadata, is_published } = req.body;
     const result = await query(
       `UPDATE onboarding_flows SET name = COALESCE($1, name), description = COALESCE($2, description),
@@ -113,7 +114,7 @@ router.put('/:id', authenticate, async (req: AuthRequest, res: Response) => {
 // Eliminar flujo
 router.delete('/:id', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = param(req.params.id);
     await query('DELETE FROM onboarding_flows WHERE id = $1', [id]);
     res.json({ success: true, message: 'Flujo eliminado' });
   } catch {
@@ -124,7 +125,7 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res: Response) => {
 // Crear flujo desde template
 router.post('/from-template/:templateId', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { templateId } = req.params;
+    const templateId = param(req.params.templateId);
     const { name, program_id } = req.body;
 
     const templateResult = await query('SELECT * FROM flow_templates WHERE id = $1', [templateId]);
@@ -183,7 +184,7 @@ router.post('/from-template/:templateId', authenticate, async (req: AuthRequest,
 // Agregar paso
 router.post('/:flowId/steps', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { flowId } = req.params;
+    const flowId = param(req.params.flowId);
     const { name, description, step_type, module_id, content_id, is_required, estimated_hours, branch_logic } = req.body;
 
     const orderResult = await query(
@@ -206,7 +207,7 @@ router.post('/:flowId/steps', authenticate, async (req: AuthRequest, res: Respon
 // Actualizar paso
 router.put('/steps/:stepId', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { stepId } = req.params;
+    const stepId = param(req.params.stepId);
     const { name, description, step_type, is_required, estimated_hours, step_order, branch_logic } = req.body;
     const result = await query(
       `UPDATE flow_steps SET name = COALESCE($1, name), description = COALESCE($2, description),
@@ -228,7 +229,7 @@ router.put('/steps/:stepId', authenticate, async (req: AuthRequest, res: Respons
 // Eliminar paso
 router.delete('/steps/:stepId', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { stepId } = req.params;
+    const stepId = param(req.params.stepId);
     await query('DELETE FROM flow_steps WHERE id = $1', [stepId]);
     res.json({ success: true, message: 'Paso eliminado' });
   } catch {
@@ -243,7 +244,7 @@ router.delete('/steps/:stepId', authenticate, async (req: AuthRequest, res: Resp
 // Agregar dependencia
 router.post('/steps/:stepId/dependencies', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { stepId } = req.params;
+    const stepId = param(req.params.stepId);
     const { depends_on_step_id, dependency_type, min_score } = req.body;
     const result = await query(
       `INSERT INTO step_dependencies (step_id, depends_on_step_id, dependency_type, min_score)
@@ -259,7 +260,7 @@ router.post('/steps/:stepId/dependencies', authenticate, async (req: AuthRequest
 // Obtener dependencias de un paso
 router.get('/steps/:stepId/dependencies', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { stepId } = req.params;
+    const stepId = param(req.params.stepId);
     const result = await query(
       `SELECT d.*, s.name as depends_on_name FROM step_dependencies d
        JOIN flow_steps s ON d.depends_on_step_id = s.id WHERE d.step_id = $1`,
@@ -278,7 +279,7 @@ router.get('/steps/:stepId/dependencies', authenticate, async (req: AuthRequest,
 // Iniciar flujo (CON VERSIONADO)
 router.post('/:flowId/start', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { flowId } = req.params;
+    const flowId = param(req.params.flowId);
     const userId = req.user!.id;
 
     // Verificar si ya inició
@@ -322,7 +323,7 @@ router.post('/:flowId/start', authenticate, async (req: AuthRequest, res: Respon
 // Obtener progreso del usuario en un flujo
 router.get('/:flowId/progress', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { flowId } = req.params;
+    const flowId = param(req.params.flowId);
     const userId = req.user!.id;
 
     const progressResult = await query(
@@ -355,7 +356,7 @@ router.get('/:flowId/progress', authenticate, async (req: AuthRequest, res: Resp
 // Completar paso (CON BRANCHING LOGIC)
 router.post('/steps/:stepId/complete', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { stepId } = req.params;
+    const stepId = param(req.params.stepId);
     const { score, notes, validation_data } = req.body;
     const userId = req.user!.id;
 
@@ -434,7 +435,7 @@ router.post('/steps/:stepId/complete', authenticate, async (req: AuthRequest, re
 // Obtener checklist con items
 router.get('/checklists/:checklistId', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { checklistId } = req.params;
+    const checklistId = param(req.params.checklistId);
     const userId = req.user!.id;
 
     const checklistResult = await query('SELECT * FROM checklists WHERE id = $1', [checklistId]);
@@ -465,7 +466,7 @@ router.get('/checklists/:checklistId', authenticate, async (req: AuthRequest, re
 // Marcar item como completado
 router.post('/checklists/items/:itemId/complete', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { itemId } = req.params;
+    const itemId = param(req.params.itemId);
     const { notes } = req.body;
     const userId = req.user!.id;
 
@@ -521,7 +522,7 @@ router.get('/approvals/pending', authenticate, async (req: AuthRequest, res: Res
 // Procesar aprobación
 router.put('/approvals/:approvalId', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { approvalId } = req.params;
+    const approvalId = param(req.params.approvalId);
     const { status, comments } = req.body;
 
     if (!['approved', 'rejected'].includes(status)) {
