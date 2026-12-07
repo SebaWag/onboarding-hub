@@ -31,6 +31,14 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # @types/node tiene que seguir al runtime, no adelantarse.
+      # Produccion: node:20-alpine (Dockerfile). CI: Node 22.
+      # Con tipos de Node 26 tsc acepta APIs que no existen en runtime.
+      # Subir junto con la version de Node del Dockerfile.
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: npm
     directory: /frontend
@@ -57,6 +65,10 @@ updates:
       # Tailwind v4 es una migración completa (el plugin de PostCSS se movió a
       # @tailwindcss/postcss y la config pasa a CSS), no un bump. Rama propia.
       - dependency-name: tailwindcss
+        update-types:
+          - version-update:semver-major
+      # @types/node tiene que seguir al runtime (frontend build: Node 20).
+      - dependency-name: '@types/node'
         update-types:
           - version-update:semver-major
 
