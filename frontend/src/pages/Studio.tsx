@@ -171,8 +171,10 @@ if (key) return mediaProxyUrl(key)
           cameraStreamForRecording = processedStream
         } else {
           // Obtener cámara fresh e iniciar background processing
+          // Misma resolución ideal que la cámara sin fondo: si grabamos a 640x480
+          // con fondo y a 1080p sin fondo, la diferencia de calidad se nota.
           const cam = await navigator.mediaDevices.getUserMedia({
-            video: { width: 640, height: 480, facingMode: 'user' },
+            video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: 'user' },
             audio: false
           })
           // startBackgroundRemoval retorna el stream procesado DIRECTAMENTE

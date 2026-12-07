@@ -1,6 +1,5 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { CaptureClock } from '../lib/capture/captureClock'
-import { compositePersonOverBackground } from '../lib/capture/compositeMask'
 
 export type BackgroundMode = 'none' | 'color' | 'image' | 'blur' | 'matrix'
 
@@ -50,23 +49,9 @@ const BG_FPS = 30
 // Tope del procesamiento pesado (segmentación): ~18 fps máx para no saturar el
 // main thread. Entre frames pesados se redibuja la última composición cacheada.
 const HEAVY_FRAME_MIN_MS = 1000 / 18
-
-/**
- * Detección de piel mejorada para fallback cuando el modelo de segmentación no
- * está disponible. Usa un espacio de color YCrCb para mejor precisión en
- * distintos tonos de piel.
- */
-function isSkinPixel(r: number, g: number, b: number): boolean {
-  const basicCheck = r > 60 && g > 30 && b > 15 && r > g && r > b && (r - g) > 10
-  if (!basicCheck) return false
-
-  const dr = r - 180, dg = g - 130, db = b - 100
-  const skinDistance = Math.sqrt(dr * dr + dg * dg + db * db)
-
-  const rgRatio = g > 0 ? r / g : 0
-
-  return skinDistance < 120 && rgRatio > 0.9 && rgRatio < 2.2
-}
+/** Rango de confianza en el que el borde de la persona pasa de transparente a opaco. */
+const MASK_LO = 0.35
+const MASK_HI = 0.7
 
 /**
  * Carrera contra reloj: si una promesa no resuelve en `ms`, rechaza.
@@ -90,14 +75,22 @@ export function useBackgroundRemoval() {
   // === CAPTURA v4: control del pipeline ===
   const clockRef = useRef<CaptureClock | null>(null)
   const captureTrackRef = useRef<RequestFrameTrack | null>(null)
-  // Canvas reutilizable para leer los píxeles del video (evita allocar por frame).
-  const videoCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const isModelReadyRef = useRef<boolean>(false)
   const isRunningRef = useRef<boolean>(false)
-  const lastHeavyFrameRef = useRef<number>(0)
   // Evita apilar varias segmentaciones asíncronas (BodyPix) sin terminar.
   const busyRef = useRef<boolean>(false)
-  const lastCompositeRef = useRef<HTMLCanvasElement | null>(null)
+  // === CAPTURA v5: composición en GPU con máscara cacheada ===
+  // La máscara se actualiza a ~18 fps, pero el frame se recompone a 30 fps con
+  // el video en vivo. Antes se cacheaba el FRAME compuesto y se repetía en los
+  // frames saltados por el throttle: eso producía tirones cuando había fondo.
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const personCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const maskReadyRef = useRef<boolean>(false)
+  const lastMaskAtRef = useRef<number>(0)
+  const bodypixFrameRef = useRef<number>(0)
+  // Marca de tiempo del `busy`. Si el callback del modelo nunca responde, sin
+  // esto quedaria trabado en true y la mascara dejaria de refrescarse.
+  const busyAtRef = useRef<number>(0)
   const [processedStream, setProcessedStream] = useState<MediaStream | null>(null)
   const [isModelReady, setIsModelReady] = useState(false)
   const [background, setBackground] = useState<BackgroundOption>({ mode: 'none', label: 'Sin fondo' })
@@ -218,150 +211,146 @@ export function useBackgroundRemoval() {
     }
   }
 
-  /** Devuelve (o crea) el canvas reutilizable para leer los píxeles del video. */
-  const getVideoCanvas = (w: number, h: number): HTMLCanvasElement => {
-    let c = videoCanvasRef.current
+  /** Devuelve (o crea) un canvas reutilizable con el tamaño pedido. */
+  const ensureCanvas = (
+    ref: { current: HTMLCanvasElement | null },
+    w: number,
+    h: number
+  ): HTMLCanvasElement => {
+    let c = ref.current
     if (!c) {
       c = document.createElement('canvas')
-      videoCanvasRef.current = c
+      ref.current = c
     }
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
+    if (c.width !== w || c.height !== h) {
+      c.width = w
+      c.height = h
+    }
     return c
   }
 
   /**
-   * Segmenta persona del fondo usando MediaPipe (GPU) y compone el frame.
-   * Se lee la máscara DENTRO del callback (su lifetime es válido solo ahí).
-   * Retorna true si aplicó segmentación.
+   * Convierte la máscara del modelo en un canvas que solo tiene ALFA (el RGB
+   * queda en 0, porque `destination-in` usa únicamente el canal alfa).
+   *
+   * El alfa se calcula con smoothstep entre MASK_LO y MASK_HI en vez de un
+   * umbral duro: eso es lo que elimina el borde "tipo calcomanía".
    */
-  const segmentWithMediaPipe = (
+  const updateMask = (values: ArrayLike<number>, mw: number, mh: number) => {
+    if (mw <= 0 || mh <= 0) return
+    const canvas = ensureCanvas(maskCanvasRef, mw, mh)
+    const mctx = canvas.getContext('2d')
+    if (!mctx) return
+
+    const img = mctx.createImageData(mw, mh)
+    const out = img.data
+    const span = MASK_HI - MASK_LO
+
+    for (let i = 0, j = 3; i < mw * mh; i++, j += 4) {
+      const v = values[i]
+      let a = 0
+      if (v >= MASK_HI) {
+        a = 255
+      } else if (v > MASK_LO) {
+        const t = (v - MASK_LO) / span
+        a = (t * t * (3 - 2 * t) * 255) | 0 // smoothstep
+      }
+      out[j] = a
+    }
+
+    mctx.putImageData(img, 0, 0)
+    maskReadyRef.current = true
+    lastMaskAtRef.current = performance.now()
+  }
+
+  /**
+   * Pide una segmentación si corresponde. NO bloquea el frame: cuando el modelo
+   * responde actualiza la máscara, y ese mismo frame ya se recompone con ella.
+   */
+  const scheduleSegmentation = (video: HTMLVideoElement, now: number) => {
+    // Si hay una segmentación en vuelo, esperar. Pero si lleva más de 1 s sin
+    // responder se asume colgada y se permite reintentar (no bloquear el fondo).
+    if (busyRef.current && now - busyAtRef.current < 1000) return
+    if (now - lastMaskAtRef.current < HEAVY_FRAME_MIN_MS) return
+
+    const segmenter = segmenterRef.current
+    if (segmenter) {
+      busyRef.current = true
+      busyAtRef.current = now
+      try {
+        segmenter.segmentForVideo(video, now, (result: any) => {
+          try {
+            const mask = result?.confidenceMasks?.[0]
+            if (mask) {
+              updateMask(mask.getAsFloat32Array(), mask.width, mask.height)
+              // Liberar la máscara en WASM. Sin esto se filtra memoria durante
+              // grabaciones largas y el rendimiento se degrada con los minutos.
+              mask.close?.()
+            }
+          } finally {
+            busyRef.current = false
+          }
+        })
+      } catch {
+        busyRef.current = false
+      }
+      return
+    }
+
+    const net = bodypixNetRef.current
+    if (!net) return
+    bodypixFrameRef.current++
+    if (bodypixFrameRef.current % 2 !== 0) return
+    busyRef.current = true
+    busyAtRef.current = now
+    net
+      .segmentPerson(video, {
+        flipHorizontal: false,
+        internalResolution: 'medium',
+        segmentationThreshold: 0.7,
+      })
+      .then((seg: any) => updateMask(seg.data, seg.width, seg.height))
+      .catch(() => {
+        /* noop */
+      })
+      .finally(() => {
+        busyRef.current = false
+      })
+  }
+
+  /**
+   * Compone fondo + persona usando el canvas del navegador (GPU):
+   * dibuja el video y lo recorta con `destination-in` contra la máscara
+   * escalada. Además de ser mucho más rápido que recorrer píxeles en JS, el
+   * reescalado bilineal de la máscara aporta el antialias del contorno.
+   */
+  const composeFrame = (
     ctx: CanvasRenderingContext2D,
     video: HTMLVideoElement,
     w: number,
     h: number,
     bg: BackgroundOption
-  ): boolean => {
-    const segmenter = segmenterRef.current
-    if (!segmenter) return false
-
-    let applied = false
-    try {
-      segmenter.segmentForVideo(video, performance.now(), (result: any) => {
-        const mask = result?.confidenceMasks?.[0] ?? result?.categoryMask
-        if (!mask) return
-
-        // 1. Dibujar fondo primero (queda como base del canvas)
-        drawBackground(ctx, w, h, bg)
-
-        // 2. Capturar el frame del video en un canvas temporal reutilizable
-        const videoCanvas = getVideoCanvas(w, h)
-        const vCtx = videoCanvas.getContext('2d', { willReadFrequently: true })
-        if (!vCtx) return
-        vCtx.drawImage(video, 0, 0, w, h)
-        const vData = vCtx.getImageData(0, 0, w, h)
-
-        // 3. Obtener píxeles del canvas (fondo ya dibujado)
-        const outputPixels = ctx.getImageData(0, 0, w, h)
-
-        // 4. Componer: donde la máscara > umbral → píxel del video. La máscara
-        //    suele ser menor que el lienzo → muestreo por vecino más cercano.
-        const maskData = mask.getAsFloat32Array()
-        compositePersonOverBackground(
-          outputPixels.data,
-          vData.data,
-          maskData,
-          w,
-          h,
-          mask.width,
-          mask.height,
-          0.5
-        )
-
-        ctx.putImageData(outputPixels, 0, 0)
-        applied = true
-      })
-    } catch (err) {
-      console.warn('[BgRemoval] Error en segmentación MediaPipe, usando fallback:', err)
-      return false
-    }
-    return applied
-  }
-
-  /** Fallback: detección de piel por color. */
-  const segmentWithColorFallback = (
-    ctx: CanvasRenderingContext2D,
-    video: HTMLVideoElement,
-    w: number,
-    h: number,
-    currentBg: BackgroundOption
   ) => {
-    drawBackground(ctx, w, h, currentBg)
-    const bgPixelsData = ctx.getImageData(0, 0, w, h)
-    const bgData = bgPixelsData.data
+    drawBackground(ctx, w, h, bg)
 
-    ctx.drawImage(video, 0, 0, w, h)
-    const combined = ctx.getImageData(0, 0, w, h)
-    const pixels = combined.data
+    const person = ensureCanvas(personCanvasRef, w, h)
+    const pctx = person.getContext('2d')
+    if (!pctx) return
+    pctx.globalCompositeOperation = 'source-over'
+    pctx.clearRect(0, 0, w, h)
+    pctx.drawImage(video, 0, 0, w, h)
 
-    for (let i = 0; i < pixels.length; i += 4) {
-      const r = pixels[i]
-      const g = pixels[i + 1]
-      const b = pixels[i + 2]
-      if (isSkinPixel(r, g, b)) continue
-      pixels[i] = bgData[i]
-      pixels[i + 1] = bgData[i + 1]
-      pixels[i + 2] = bgData[i + 2]
-      pixels[i + 3] = 255
+    const maskCanvas = maskCanvasRef.current
+    if (maskReadyRef.current && maskCanvas && maskCanvas.width > 0) {
+      pctx.globalCompositeOperation = 'destination-in'
+      pctx.imageSmoothingEnabled = true
+      pctx.imageSmoothingQuality = 'high'
+      pctx.drawImage(maskCanvas, 0, 0, w, h)
+      pctx.globalCompositeOperation = 'source-over'
     }
 
-    ctx.putImageData(combined, 0, 0)
+    ctx.drawImage(person, 0, 0, w, h)
   }
-
-  /** Segmentación con BodyPix (TensorFlow.js) — fallback si MediaPipe falla. */
-  const segmentWithBodyPix = async (
-    ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number, bg: BackgroundOption
-  ): Promise<boolean> => {
-    const net = bodypixNetRef.current
-    if (!net) return false
-    try {
-      const segmentation = await net.segmentPerson(video, {
-        flipHorizontal: true,
-        internalResolution: 'medium',
-        segmentationThreshold: 0.7,
-      })
-      drawBackground(ctx, w, h, bg)
-      const outputPixels = ctx.getImageData(0, 0, w, h)
-      const videoCanvas = getVideoCanvas(w, h)
-      const vCtx = videoCanvas.getContext('2d', { willReadFrequently: true })
-      if (!vCtx) return false
-      vCtx.drawImage(video, 0, 0, w, h)
-      const vData = vCtx.getImageData(0, 0, w, h)
-      // BodyPix entrega una máscara binaria (0/1) por píxel, ya a resolución del frame.
-      compositePersonOverBackground(outputPixels.data, vData.data, segmentation.data, w, h, w, h, 0.5)
-      ctx.putImageData(outputPixels, 0, 0)
-      return true
-    } catch (err) {
-      console.warn('[BgRemoval] Error en BodyPix:', err)
-      return false
-    }
-  }
-
-  /** Guarda una copia del último frame compuesto (para los frames saltados por el throttle). */
-  const cacheComposite = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-    let cached = lastCompositeRef.current
-    if (!cached) {
-      cached = document.createElement('canvas')
-      lastCompositeRef.current = cached
-    }
-    if (cached.width !== w || cached.height !== h) {
-      cached.width = w
-      cached.height = h
-    }
-    cached.getContext('2d')?.drawImage(ctx.canvas, 0, 0)
-  }
-
-  // BodyPix frame counter (process every other frame for performance)
-  let bodypixFrameCount = 0
 
   /**
    * Renderiza UN frame y fuerza su captura en el stream.
@@ -385,43 +374,29 @@ export function useBackgroundRemoval() {
     const activeBg = bgRef.current
     const w = canvas.width
     const h = canvas.height
-    const modelReady = isModelReadyRef.current
-
-    // === THROTTLE del camino pesado (segmentación) ===
-    const isHeavyPath = activeBg.mode !== 'none' && activeBg.mode !== 'matrix'
-    const now = performance.now()
-    if (isHeavyPath && now - lastHeavyFrameRef.current < HEAVY_FRAME_MIN_MS) {
-      const cached = lastCompositeRef.current
-      if (cached && cached.width === w && cached.height === h) {
-        ctx.drawImage(cached, 0, 0, w, h)
-      } else {
-        ctx.drawImage(video, 0, 0, w, h)
-      }
-      captureTrackRef.current?.requestFrame?.()
-      return
-    }
-    if (isHeavyPath) lastHeavyFrameRef.current = now
 
     if (activeBg.mode === 'none') {
       ctx.drawImage(video, 0, 0, w, h)
     } else if (activeBg.mode === 'matrix') {
       drawMatrix(ctx, w, h)
       ctx.drawImage(video, 0, 0, w, h)
-    } else if (modelReady && segmenterRef.current) {
-      const segmented = segmentWithMediaPipe(ctx, video, w, h, activeBg)
-      if (!segmented) segmentWithColorFallback(ctx, video, w, h, activeBg)
-      cacheComposite(ctx, w, h)
-    } else if (modelReady && bodypixNetRef.current) {
-      bodypixFrameCount++
-      if (bodypixFrameCount % 2 === 0 && !busyRef.current) {
-        busyRef.current = true
-        segmentWithBodyPix(ctx, video, w, h, activeBg)
-          .then((success) => { if (success) cacheComposite(ctx, w, h) })
-          .catch(() => { /* noop */ })
-          .finally(() => { busyRef.current = false })
+    } else if (isModelReadyRef.current && (segmenterRef.current || bodypixNetRef.current)) {
+      // 1) Pedir máscara nueva si toca. Es asíncrono: no frena este frame.
+      scheduleSegmentation(video, performance.now())
+      // 2) Recomponer SIEMPRE con el video en vivo + la última máscara.
+      //    Esto es lo que elimina el tirón: la persona se mueve a 30 fps y solo
+      //    el contorno se refresca a ~18 fps. Antes se repetía el frame
+      //    compuesto cacheado, y eso se veía como micro-saltos.
+      if (maskReadyRef.current) {
+        composeFrame(ctx, video, w, h, activeBg)
+      } else {
+        // Primera máscara todavía no disponible: fondo + video sin recortar.
+        drawBackground(ctx, w, h, activeBg)
+        ctx.drawImage(video, 0, 0, w, h)
       }
     } else {
-      // Modelo no listo → video directo (nunca bloquear con el fallback píxel a píxel)
+      // Modelo no listo → video directo. Nunca bloquear el frame con el
+      // fallback píxel a píxel (eso era parte del problema original).
       ctx.drawImage(video, 0, 0, w, h)
     }
 
@@ -451,9 +426,25 @@ export function useBackgroundRemoval() {
     video.autoplay = true
     videoRef.current = video
 
+    // Resolución: la del track de cámara (hasta 1080p), no un 640x480 fijo.
+    // El compositor de grabación es 1920x1080, así que un canvas de 640x480 se
+    // escalaba 3x y la grabación con fondo se veía notablemente más suave que
+    // sin fondo. Este era el motivo principal de la diferencia de calidad.
+    const settings = cameraStream.getVideoTracks()[0]?.getSettings?.() ?? {}
+    const MAX_W = 1920
+    let cw = Math.round(settings.width ?? 1280)
+    let ch = Math.round(settings.height ?? 720)
+    if (cw > MAX_W) {
+      ch = Math.round(ch * (MAX_W / cw))
+      cw = MAX_W
+    }
+    // Los codificadores de video piden dimensiones pares.
+    cw -= cw % 2
+    ch -= ch % 2
+
     const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 480
+    canvas.width = cw
+    canvas.height = ch
     canvas.style.position = 'fixed'
     canvas.style.top = '-9999px'
     canvas.style.left = '-9999px'
@@ -477,8 +468,9 @@ export function useBackgroundRemoval() {
 
     // Arrancar el reloj (worker → inmune al throttling de pestaña oculta)
     isRunningRef.current = true
-    lastHeavyFrameRef.current = 0
-    lastCompositeRef.current = null
+    lastMaskAtRef.current = 0
+    maskReadyRef.current = false
+    maskCanvasRef.current = null
     clockRef.current = new CaptureClock()
     clockRef.current.start(BG_FPS, renderFrame)
     // Primer frame inmediato
@@ -508,8 +500,10 @@ export function useBackgroundRemoval() {
     }
     canvasRef.current = null
     videoRef.current = null
-    lastCompositeRef.current = null
-    videoCanvasRef.current = null
+    maskCanvasRef.current = null
+    personCanvasRef.current = null
+    maskReadyRef.current = false
+    lastMaskAtRef.current = 0
     setProcessedStream(null)
   }
 
