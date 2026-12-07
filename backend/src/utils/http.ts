@@ -13,3 +13,16 @@ export const internalError = (res: Response, err: unknown): void => {
     error: process.env.NODE_ENV === 'production' ? 'Internal server error' : message,
   });
 };
+
+/**
+ * Normaliza un parametro de ruta de Express 5.
+ *
+ * Express 5 tipa `req.params` como `string | string[]` (un path puede repetir
+ * el mismo parametro). En la practica siempre llega un string; si llegara un
+ * array nos quedamos con el primer valor en vez de propagar el tipo y romper
+ * el tipado en cada llamada.
+ */
+export const param = (value: string | string[] | undefined): string => {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+};
