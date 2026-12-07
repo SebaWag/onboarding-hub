@@ -1,0 +1,35 @@
+name: Security audit
+
+# Gate duro de vulnerabilidades, fuera del camino crítico de los PRs.
+# Semanal + manual. Si falla, hay que actualizar dependencias esa semana:
+# no bloquea el desarrollo, pero sí queda rojo y visible en Actions.
+on:
+  schedule:
+    - cron: '0 12 * * 1' # lunes 12:00 UTC = 09:00 America/Santiago
+  workflow_dispatch:
+
+jobs:
+  audit:
+    name: npm audit (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+      - name: Instalar (sin scripts)
+        run: npm ci --include=dev --ignore-scripts
+      - name: Auditar dependencias de producción (falla si hay HIGH o CRITICAL)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Reporte completo (informativo)
+        if: always()
+        run: npm audit --include=dev || true

@@ -1,0 +1,69 @@
+version: 2
+
+# Dependabot agrupado.
+#
+# Antes no había configuración, así que GitHub usaba los defaults: un PR por
+# paquete, sin grupos y con límite 5 por ecosistema. Eso produjo 12 PRs sueltos
+# que se bloqueaban entre sí en el CI (ver .github/workflows/ci.yml).
+#
+# Ahora: agrupados por tipo de dependencia, semanal, y los majors de paquetes
+# que rompen (tailwind v4) quedan ignorados a propósito para migrarlos a mano.
+
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/Santiago
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: backend
+    groups:
+      backend-produccion:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      backend-desarrollo:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/Santiago
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: frontend
+    groups:
+      frontend-produccion:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      frontend-desarrollo:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Tailwind v4 es una migración completa (el plugin de PostCSS se movió a
+      # @tailwindcss/postcss y la config pasa a CSS), no un bump. Rama propia.
+      - dependency-name: tailwindcss
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: ci
