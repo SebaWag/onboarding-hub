@@ -7,7 +7,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/sync-mediapipe-wasm.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/sync-mediapipe-wasm.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",

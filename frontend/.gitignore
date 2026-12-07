@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Generado en build por scripts/sync-mediapipe-wasm.mjs (no versionar binarios)
+public/mediapipe/wasm
