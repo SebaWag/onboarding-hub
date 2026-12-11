@@ -52,6 +52,22 @@ const HEAVY_FRAME_MIN_MS = 1000 / 18
 /** Rango de confianza en el que el borde de la persona pasa de transparente a opaco. */
 const MASK_LO = 0.35
 const MASK_HI = 0.7
+/**
+ * Ancho al que se le pasa el frame al segmentador.
+ *
+ * CLAVE: MediaPipe devuelve la máscara a la resolución del frame de ENTRADA. Si
+ * se le pasa el video 1080p, devuelve una máscara de 1920x1080 (~2M de valores)
+ * y hay que construir un ImageData de 8 MB + recorrer 2M de píxeles por
+ * actualización, decenas de veces por segundo: el hilo principal se satura y el
+ * canvas deja de emitir frames (la cámara se "congela" en la grabación).
+ * El modelo trabaja internamente a baja resolución igual, así que segmentar a
+ * 512 px no pierde calidad apreciable.
+ */
+const SEG_WIDTH = 512
+/** Tope de ancho de la máscara cacheada. */
+const MASK_MAX_W = 256
+/** Presupuesto por frame compuesto. Si se excede, el siguiente va directo. */
+const FRAME_BUDGET_MS = 26
 
 /**
  * Carrera contra reloj: si una promesa no resuelve en `ms`, rechaza.
@@ -85,8 +101,16 @@ export function useBackgroundRemoval() {
   // frames saltados por el throttle: eso producía tirones cuando había fondo.
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const personCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  // Canvas reducido que se le pasa al segmentador (ver SEG_WIDTH).
+  const segCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const maskReadyRef = useRef<boolean>(false)
   const lastMaskAtRef = useRef<number>(0)
+  // Última vez que se PIDIÓ segmentar (el throttle se mide al pedir).
+  const lastSegAtRef = useRef<number>(0)
+  // Costo del último frame compuesto. Si se pasa del presupuesto, el frame
+  // siguiente se resuelve con el video directo para que el stream siga
+  // emitiendo: mejor un fondo imperfecto que una cámara congelada.
+  const lastComposeMsRef = useRef<number>(0)
   const bodypixFrameRef = useRef<number>(0)
   // Marca de tiempo del `busy`. Si el callback del modelo nunca responde, sin
   // esto quedaria trabado en true y la mascara dejaria de refrescarse.
@@ -121,7 +145,14 @@ export function useBackgroundRemoval() {
         const segmenterPromise = ImageSegmenter.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: '/mediapipe/models/selfie_segmenter.tflite',
-            delegate: 'GPU',
+            // delegate: 'CPU' a propósito.
+            // Con 'GPU' el segmentado bloquea el hilo principal de forma
+            // patológica cuando el navegador no tiene aceleración real (medido:
+            // la página deja de responder y el canvas no emite frames, o sea
+            // exactamente el síntoma de "cámara congelada"). Con CPU la llamada
+            // cuesta ~13 ms a 512 px de entrada, entra holgado a 16-18 fps y es
+            // determinista en cualquier máquina.
+            delegate: 'CPU',
           },
           runningMode: 'VIDEO',
           outputConfidenceMasks: true,
@@ -241,24 +272,35 @@ export function useBackgroundRemoval() {
    */
   const updateMask = (values: ArrayLike<number>, mw: number, mh: number) => {
     if (mw <= 0 || mh <= 0) return
-    const canvas = ensureCanvas(maskCanvasRef, mw, mh)
+    // Tope de resolución de la máscara cacheada: si el modelo devuelve una
+    // máscara grande (p. ej. a resolución del frame), se remuestrea por saltos.
+    // El contorno lo suaviza después el escalado bilineal del canvas.
+    const step = Math.max(1, Math.ceil(mw / MASK_MAX_W))
+    const tw = Math.max(1, Math.ceil(mw / step))
+    const th = Math.max(1, Math.ceil(mh / step))
+
+    const canvas = ensureCanvas(maskCanvasRef, tw, th)
     const mctx = canvas.getContext('2d')
     if (!mctx) return
 
-    const img = mctx.createImageData(mw, mh)
+    const img = mctx.createImageData(tw, th)
     const out = img.data
     const span = MASK_HI - MASK_LO
 
-    for (let i = 0, j = 3; i < mw * mh; i++, j += 4) {
-      const v = values[i]
-      let a = 0
-      if (v >= MASK_HI) {
-        a = 255
-      } else if (v > MASK_LO) {
-        const t = (v - MASK_LO) / span
-        a = (t * t * (3 - 2 * t) * 255) | 0 // smoothstep
+    for (let y = 0; y < th; y++) {
+      const srcRow = Math.min(mh - 1, y * step) * mw
+      let j = y * tw * 4 + 3
+      for (let x = 0; x < tw; x++, j += 4) {
+        const v = values[srcRow + Math.min(mw - 1, x * step)]
+        let a = 0
+        if (v >= MASK_HI) {
+          a = 255
+        } else if (v > MASK_LO) {
+          const t = (v - MASK_LO) / span
+          a = (t * t * (3 - 2 * t) * 255) | 0 // smoothstep
+        }
+        out[j] = a
       }
-      out[j] = a
     }
 
     mctx.putImageData(img, 0, 0)
@@ -274,14 +316,31 @@ export function useBackgroundRemoval() {
     // Si hay una segmentación en vuelo, esperar. Pero si lleva más de 1 s sin
     // responder se asume colgada y se permite reintentar (no bloquear el fondo).
     if (busyRef.current && now - busyAtRef.current < 1000) return
-    if (now - lastMaskAtRef.current < HEAVY_FRAME_MIN_MS) return
+    if (now - lastSegAtRef.current < HEAVY_FRAME_MIN_MS) return
+    lastSegAtRef.current = now
 
     const segmenter = segmenterRef.current
     if (segmenter) {
       busyRef.current = true
       busyAtRef.current = now
       try {
-        segmenter.segmentForVideo(video, now, (result: any) => {
+        // Se segmenta sobre un canvas reducido, NO sobre el video a resolución
+        // completa: MediaPipe devuelve la máscara al tamaño de la entrada, así
+        // que pasarle 1080p obligaba a procesar 2M de valores por actualización
+        // y saturaba el hilo principal (causa del congelamiento).
+        const vw = video.videoWidth || SEG_WIDTH
+        const vh = video.videoHeight || Math.round(SEG_WIDTH * 9 / 16)
+        const sw = Math.min(SEG_WIDTH, Math.max(1, vw))
+        const sh = Math.max(1, Math.round(sw * vh / vw))
+        const segCanvas = ensureCanvas(segCanvasRef, sw, sh)
+        const sctx = segCanvas.getContext('2d')
+        if (!sctx) {
+          busyRef.current = false
+          return
+        }
+        sctx.drawImage(video, 0, 0, sw, sh)
+
+        segmenter.segmentForVideo(segCanvas, now, (result: any) => {
           try {
             const mask = result?.confidenceMasks?.[0]
             if (mask) {
@@ -390,8 +449,14 @@ export function useBackgroundRemoval() {
       //    Esto es lo que elimina el tirón: la persona se mueve a 30 fps y solo
       //    el contorno se refresca a ~18 fps. Antes se repetía el frame
       //    compuesto cacheado, y eso se veía como micro-saltos.
-      if (maskReadyRef.current) {
+      // Watchdog: si el frame anterior se pasó del presupuesto, este se dibuja
+      // barato (video directo). Evita que una máquina lenta termine con el
+      // canvas sin emitir frames, que es el síntoma de "cámara congelada".
+      const overBudget = lastComposeMsRef.current > FRAME_BUDGET_MS
+      if (maskReadyRef.current && !overBudget) {
+        const t0 = performance.now()
         composeFrame(ctx, video, w, h, activeBg)
+        lastComposeMsRef.current = performance.now() - t0
       } else {
         // Primera máscara todavía no disponible: fondo + video sin recortar.
         drawBackground(ctx, w, h, activeBg)
@@ -434,7 +499,12 @@ export function useBackgroundRemoval() {
     // escalaba 3x y la grabación con fondo se veía notablemente más suave que
     // sin fondo. Este era el motivo principal de la diferencia de calidad.
     const settings = cameraStream.getVideoTracks()[0]?.getSettings?.() ?? {}
-    const MAX_W = 1920
+    // Tope de resolución del canvas de proceso. Medido: a 1080p la composición
+    // (drawImage + destination-in sobre 2M de píxeles) consume ~30 ms por frame
+    // sin aceleración real, no alcanza para 30 fps y el hilo se satura hasta
+    // dejar de emitir frames. A 720p entra holgado y sigue siendo 4x la
+    // resolución del 640x480 original.
+    const MAX_W = 1280
     let cw = Math.round(settings.width ?? 1280)
     let ch = Math.round(settings.height ?? 720)
     if (cw > MAX_W) {
