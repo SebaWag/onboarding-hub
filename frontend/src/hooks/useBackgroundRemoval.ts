@@ -133,12 +133,14 @@ export function useBackgroundRemoval() {
         const { ImageSegmenter, FilesetResolver } = visionModule
         if (cancelled) return
 
-        // WASM y modelo servidos desde /public/mediapipe (ya versionados y
-        // byte-identicos al paquete instalado). Antes se cargaba el WASM desde
-        // jsdelivr con la version escrita a mano: si el paquete y esa URL se
-        // desincronizaban, el glue de JS y el WASM quedaban en versiones
-        // distintas y el segmentador fallaba en runtime. Sin CDN no hay deriva
-        // ni dependencia de un tercero.
+        // WASM y modelo servidos desde /public/mediapipe (nada de CDN).
+        // El fileset .wasm/.js NO se versiona en git: scripts/sync-mediapipe-wasm.mjs
+        // lo copia desde node_modules/@mediapipe/tasks-vision/wasm antes de cada
+        // `dev` y cada `build` (predev/prebuild). Asi el glue de JS y el WASM son
+        // siempre la misma version por construccion: si el paquete sube, el
+        // binario sube con el. Antes se cargaba desde jsdelivr con la version
+        // escrita a mano, y ambos podian desincronizarse -> el segmentador
+        // fallaba en runtime.
         const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm')
         if (cancelled) return
 

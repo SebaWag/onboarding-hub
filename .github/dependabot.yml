@@ -33,7 +33,7 @@ updates:
           - patch
     ignore:
       # @types/node tiene que seguir al runtime, no adelantarse.
-      # Produccion: node:20-alpine (Dockerfile). CI: Node 22.
+      # Produccion: node:24-alpine (Dockerfile). CI: Node 24.
       # Con tipos de Node 26 tsc acepta APIs que no existen en runtime.
       # Subir junto con la version de Node del Dockerfile.
       - dependency-name: '@types/node'
@@ -67,7 +67,7 @@ updates:
       - dependency-name: tailwindcss
         update-types:
           - version-update:semver-major
-      # @types/node tiene que seguir al runtime (frontend build: Node 20).
+      # @types/node tiene que seguir al runtime (frontend build: Node 24).
       - dependency-name: '@types/node'
         update-types:
           - version-update:semver-major
